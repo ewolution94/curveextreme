@@ -12,6 +12,7 @@ import { acceptWebSocket } from './ws.mjs';
 import { createRooms, cleanWho } from './rooms.mjs';
 import { createProfiles } from './profiles.mjs';
 import { createCensus } from './census.mjs';
+import { createFeedback } from './feedback.mjs';
 
 const MAX_BODY = 4096;
 
@@ -41,17 +42,20 @@ function readJson(req) {
   });
 }
 
-export function createGameServer({ dataDir, censusTarget = '' }) {
+export function createGameServer({ dataDir, censusTarget = '', feedbackTarget = '' }) {
   const census = createCensus({ target: censusTarget, site: 'curveextreme' });
+  // The feedback button's script and its reports, relayed to Dashboard (server/feedback.mjs).
+  const feedback = createFeedback({ target: feedbackTarget, site: 'curveextreme' });
   const profiles = createProfiles({ dir: dataDir });
   const rooms = createRooms({ profiles });
   const sweeper = setInterval(() => rooms.sweep(), 5000);
   sweeper.unref();
 
   return {
-    /** Census's beacon and views, and the JSON API besides the socket; true if it answered. */
+    /** Census's beacon and views, the feedback button's relay, and the JSON API besides the socket; true if it answered. */
     async handle(req, res) {
       if (await census(req, res)) return true;
+      if (await feedback(req, res)) return true;
       const { pathname } = new URL(req.url, 'http://localhost');
       if (pathname === '/api/profiles' && req.method === 'GET') {
         json(res, 200, profiles.list());

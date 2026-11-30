@@ -160,6 +160,10 @@
         {#if codeWrong}<p class="error" role="alert">{t('That’s not the code.')}</p>{/if}
       {/if}
     </section>
+    <!-- Bugs and ideas, to Dashboard; shows nothing until /_f.js has defined it. -->
+    <section class="feedback">
+      <ewo-feedback></ewo-feedback>
+    </section>
   {/if}
 </ewo-sheet>
 
@@ -179,6 +183,9 @@
   }
   h3 {
     margin: 0;
+  }
+  .feedback:has(ewo-feedback:not(:defined)) {
+    display: none;
   }
   .game {
     padding-bottom: 16px;

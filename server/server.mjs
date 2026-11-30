@@ -56,7 +56,7 @@ const SECURITY_HEADERS = {
   ].join('; '),
 };
 
-const game = createGameServer({ dataDir: DATA_DIR, censusTarget: process.env.CURVEEXTREME_CENSUS ?? '' });
+const game = createGameServer({ dataDir: DATA_DIR, censusTarget: process.env.CURVEEXTREME_CENSUS ?? '', feedbackTarget: process.env.DASHBOARD_URL ?? '' });
 const compressed = new Map();
 
 // Dashboard's values for this app (the language and sounds a device that hasn't picked starts
