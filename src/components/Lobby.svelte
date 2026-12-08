@@ -106,6 +106,7 @@
     {#if mine}<small>{t('You')}</small>{/if}
     {#if m.id === v.host}<small>{t('Host')}</small>{/if}
     {#if s.type === 'teams'}<small class="team">{t('Team {n}', { n: m.team + 1 })}</small>{/if}
+    {#if tappable}<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{/if}
   </svelte:element>
 {/snippet}
 
@@ -414,6 +415,17 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .chev {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-right: -4px;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   .player small {
     padding: 3px 7px 2px;
