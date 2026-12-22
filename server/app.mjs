@@ -83,7 +83,17 @@ export function createGameServer({ dataDir, censusTarget = '', feedbackTarget = 
     },
     /** An HTTP upgrade: ours if it asks for /ws with a session. */
     upgrade(req, socket, head) {
-      const url = new URL(req.url, 'http://localhost');
+      // Node takes its own error listener off an upgraded socket: a refused one that resets needs ours.
+      socket.on('error', () => socket.destroy());
+      // The address is whatever the client typed ("//" isn't one), and nothing above this catches: a
+      // throw in here would stop the server and every room with it.
+      let url;
+      try {
+        url = new URL(req.url, 'http://localhost');
+      } catch {
+        socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+        return true;
+      }
       if (url.pathname !== '/ws') return false;
       const session = url.searchParams.get('session') ?? '';
       acceptWebSocket(req, socket, head, (ws) => rooms.connect(ws, session));

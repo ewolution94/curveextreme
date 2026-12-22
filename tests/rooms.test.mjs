@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { encode, decode } from '../shared/wire.mjs';
@@ -176,6 +177,38 @@ test('rooms: reservations, the binary socket, a round on the shared clock, actio
     await b.next(DOWN.UPDATE, (u) => u.view?.phase === 'lobby');
     a.ws.close();
     b.ws.close();
+  } finally {
+    server.kill();
+  }
+});
+
+/** A WebSocket upgrade written by hand, so its address can be one no client library would send. */
+function rawUpgrade(address, { key = true, reset = false } = {}) {
+  return new Promise((resolve) => {
+    let answer = '';
+    const socket = net.connect(PORT, '127.0.0.1', () => {
+      socket.write(`GET ${address} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n${key ? 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n' : ''}\r\n`);
+      if (reset) socket.resetAndDestroy();
+    });
+    socket.on('data', (chunk) => (answer += chunk));
+    socket.on('error', () => {});
+    socket.on('close', () => resolve(answer.split('\r\n')[0]));
+  });
+}
+
+test('an upgrade the server can’t read is refused, and the server stays up', async () => {
+  const server = await startServer();
+  let exited = null;
+  server.on('exit', (code) => (exited = code));
+  try {
+    assert.equal(await rawUpgrade('//'), 'HTTP/1.1 400 Bad Request');
+    assert.equal(await rawUpgrade('/ws', { key: false }), 'HTTP/1.1 400 Bad Request');
+    assert.equal(await rawUpgrade('/elsewhere'), '');
+    // pages that hang up in the middle of it
+    await Promise.all(['//', '/ws', '/ws?session=x', '/elsewhere'].flatMap((address) => Array.from({ length: 25 }, () => rawUpgrade(address, { reset: true, key: address !== '/ws' }))));
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(exited, null, 'still running');
+    assert.equal((await fetch(`${BASE}/healthz`)).status, 200);
   } finally {
     server.kill();
   }
