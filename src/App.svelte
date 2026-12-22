@@ -72,6 +72,10 @@
     if (c && path !== `/${c}`) path = `/${c}`;
   });
 
+  // The shared keyboard's game has no path of its own: no update notice over it (Dashboard's script
+  // reads this; in a room it stays away by the path).
+  $effect(() => void document.documentElement.toggleAttribute('data-notice-wait', local));
+
   onMount(() => {
     if (!code && path !== '/') go('/', true);
     if (code && knowsRoom(code)) void reclaim(code);
