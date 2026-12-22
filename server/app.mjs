@@ -11,8 +11,6 @@
 import { acceptWebSocket } from './ws.mjs';
 import { createRooms, cleanWho } from './rooms.mjs';
 import { createProfiles } from './profiles.mjs';
-import { createCensus } from './census.mjs';
-import { createFeedback } from './feedback.mjs';
 
 const MAX_BODY = 4096;
 
@@ -42,20 +40,15 @@ function readJson(req) {
   });
 }
 
-export function createGameServer({ dataDir, censusTarget = '', feedbackTarget = '' }) {
-  const census = createCensus({ target: censusTarget, site: 'curveextreme' });
-  // The feedback button's script and its reports, relayed to Dashboard (server/feedback.mjs).
-  const feedback = createFeedback({ target: feedbackTarget, site: 'curveextreme' });
+export function createGameServer({ dataDir }) {
   const profiles = createProfiles({ dir: dataDir });
   const rooms = createRooms({ profiles });
   const sweeper = setInterval(() => rooms.sweep(), 5000);
   sweeper.unref();
 
   return {
-    /** Census's beacon and views, the feedback button's relay, and the JSON API besides the socket; true if it answered. */
+    /** The JSON API besides the socket; true if it answered. */
     async handle(req, res) {
-      if (await census(req, res)) return true;
-      if (await feedback(req, res)) return true;
       const { pathname } = new URL(req.url, 'http://localhost');
       if (pathname === '/api/profiles' && req.method === 'GET') {
         json(res, 200, profiles.list());
@@ -81,19 +74,9 @@ export function createGameServer({ dataDir, censusTarget = '', feedbackTarget = 
       json(res, 405, { code: 'method' });
       return true;
     },
-    /** An HTTP upgrade: ours if it asks for /ws with a session. */
+    /** An HTTP upgrade: ours if it asks for /ws with a session. serve() has made sure the address parses and the socket's errors are heard. */
     upgrade(req, socket, head) {
-      // Node takes its own error listener off an upgraded socket: a refused one that resets needs ours.
-      socket.on('error', () => socket.destroy());
-      // The address is whatever the client typed ("//" isn't one), and nothing above this catches: a
-      // throw in here would stop the server and every room with it.
-      let url;
-      try {
-        url = new URL(req.url, 'http://localhost');
-      } catch {
-        socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
-        return true;
-      }
+      const url = new URL(req.url, 'http://localhost');
       if (url.pathname !== '/ws') return false;
       const session = url.searchParams.get('session') ?? '';
       acceptWebSocket(req, socket, head, (ws) => rooms.connect(ws, session));

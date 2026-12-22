@@ -75,7 +75,7 @@ npm run build && npm start   # the production server on :8080
 ```
 shared/     the engine, its maths and timeline, the protocol and wire format, the feel profiles,
             the powerups, the modes, the colours (server and page)
-server/     server.mjs (static files, headers, /healthz), app.mjs, rooms.mjs, ws.mjs, profiles.mjs
+server/     server.mjs (on Folio's shared server in vendor/ewo/server), app.mjs, rooms.mjs, ws.mjs, profiles.mjs
 src/lib/    net (reservation and socket), clock (the server's clock), runner (a round on the clock),
             render, icons, input, online (a room), local (the shared keyboard), progress (XP,
             stats), prefs, sound, i18n

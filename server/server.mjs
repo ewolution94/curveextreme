@@ -1,176 +1,27 @@
-// Production server: the built page from ../dist, the rooms over WebSockets (/ws) and the saved
-// feel profiles, and Dashboard's defaults in the page (Folio's config-server; the manifest is
-// public/ewo.config.json). No dependencies.
+// Production server: the rooms over WebSockets (/ws) and the saved feel profiles (server/app.mjs) on
+// Folio's shared server (vendor/ewo/server), which brings the built page from ../dist, the headers, the
+// Census and feedback forwarders and Dashboard's defaults (the manifest is public/ewo.config.json, read
+// from there when there's no build yet: the unit tests start this server without one). No dependencies.
 //
 //   PORT=8080 HOST=0.0.0.0 DATA_DIR=./data node server/server.mjs
 //
 // The environment variables are in the README.
 
-import http from 'node:http';
-import { createReadStream } from 'node:fs';
-import { stat, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { createGameServer } from './app.mjs';
-import { createConfig } from '../vendor/ewo/elements/config-server.js';
+import { serve } from '../vendor/ewo/server/serve.mjs';
 
-const portFlag = process.argv.indexOf('--port');
-const PORT = Number(portFlag > -1 ? process.argv[portFlag + 1] : (process.env.PORT ?? 8080));
-const HOST = process.env.HOST ?? '0.0.0.0';
-const DIST = path.resolve(fileURLToPath(new URL('../dist', import.meta.url)));
-const DATA_DIR = process.env.DATA_DIR ?? path.resolve(fileURLToPath(new URL('../data', import.meta.url)));
+const root = new URL('..', import.meta.url);
+const game = createGameServer({ dataDir: process.env.DATA_DIR ?? path.resolve(fileURLToPath(new URL('data', root))) });
 
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json',
-  '.webmanifest': 'application/manifest+json',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.ico': 'image/x-icon',
-  '.woff2': 'font/woff2',
-  '.txt': 'text/plain; charset=utf-8',
-};
-const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.webmanifest', '.svg', '.txt']);
-
-const SECURITY_HEADERS = {
-  'x-content-type-options': 'nosniff',
-  'referrer-policy': 'no-referrer',
-  'cross-origin-opener-policy': 'same-origin',
-  'permissions-policy': 'camera=(), microphone=(), geolocation=(), interest-cohort=()',
-  'content-security-policy': [
-    "default-src 'self'",
-    "script-src 'self'",
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
-    "font-src 'self'",
-    "connect-src 'self'",
-    "manifest-src 'self'",
-    "worker-src 'self'",
-    "frame-ancestors 'none'",
-    "base-uri 'none'",
-    "form-action 'self'",
-  ].join('; '),
-};
-
-const game = createGameServer({ dataDir: DATA_DIR, censusTarget: process.env.CURVEEXTREME_CENSUS ?? '', feedbackTarget: process.env.DASHBOARD_URL ?? '' });
-const compressed = new Map();
-
-// Dashboard's values for this app (the language and sounds a device that hasn't picked starts
-// from), checked against the manifest. Until Dashboard answers, and whenever it's down, the
-// built-in ones: the page as it ships. Never part of /healthz. The manifest is the built one, or
-// public/'s before a build (the unit tests start this server without one).
-const manifest = await readFile(path.join(DIST, 'ewo.config.json'), 'utf8').catch(() => readFile(fileURLToPath(new URL('../public/ewo.config.json', import.meta.url)), 'utf8'));
-const config = createConfig({ manifest: JSON.parse(manifest), url: process.env.DASHBOARD_URL ?? '' });
-config.start();
-
-// The page carries the values, so its bodies are kept for the current values only.
-let pages = { etag: '', bodies: new Map() };
-async function page(entry, encoding) {
-  if (pages.etag !== config.etag()) pages = { etag: config.etag(), bodies: new Map() };
-  const key = `${entry.mtime.getTime()}:${encoding ?? 'identity'}`;
-  let body = pages.bodies.get(key);
-  if (!body) {
-    const raw = Buffer.from(config.inject(await readFile(entry.file, 'utf8')));
-    body = encoding === 'br' ? zlib.brotliCompressSync(raw) : encoding === 'gzip' ? zlib.gzipSync(raw) : raw;
-    pages.bodies.set(key, body);
-  }
-  return body;
-}
-
-async function resolveFile(pathname) {
-  let decoded;
-  try {
-    decoded = decodeURIComponent(pathname);
-  } catch {
-    return null;
-  }
-  const file = path.join(DIST, path.normalize(decoded));
-  if (file !== DIST && !file.startsWith(DIST + path.sep)) return null;
-  try {
-    const info = await stat(file);
-    if (info.isFile()) return { file, size: info.size, mtime: info.mtime };
-  } catch {}
-  return null;
-}
-
-async function serveStatic(req, res) {
-  const { pathname } = new URL(req.url, 'http://localhost');
-  let entry = await resolveFile(pathname);
-  // The page is one document: / serves it, and so does any path without a file extension.
-  if (!entry && !path.extname(pathname)) entry = await resolveFile('/index.html');
-  if (!entry) {
-    res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
-    return;
-  }
-  const ext = path.extname(entry.file);
-  const headers = {
-    'content-type': MIME[ext] ?? 'application/octet-stream',
-    'cache-control': pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
-    'last-modified': entry.mtime.toUTCString(),
-  };
-  const accept = req.headers['accept-encoding'] ?? '';
-  const encoding = /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : null;
-
-  // The page carries Dashboard's values (#ewo-config, a data block the CSP allows).
-  if (entry.file === path.join(DIST, 'index.html')) {
-    const body = await page(entry, encoding);
-    res.writeHead(200, { ...headers, 'content-length': body.length, vary: 'accept-encoding', ...(encoding && { 'content-encoding': encoding }) });
-    res.end(req.method === 'HEAD' ? undefined : body);
-    return;
-  }
-
-  if (encoding && COMPRESSIBLE.has(ext) && entry.size < 8 * 1024 * 1024) {
-    const key = `${entry.file}:${entry.mtime.getTime()}:${encoding}`;
-    let body = compressed.get(key);
-    if (!body) {
-      const raw = await readFile(entry.file);
-      body = encoding === 'br' ? zlib.brotliCompressSync(raw) : zlib.gzipSync(raw);
-      compressed.set(key, body);
-    }
-    res.writeHead(200, { ...headers, 'content-encoding': encoding, 'content-length': body.length, vary: 'accept-encoding' });
-    res.end(req.method === 'HEAD' ? undefined : body);
-    return;
-  }
-  res.writeHead(200, { ...headers, 'content-length': entry.size });
-  if (req.method === 'HEAD') return res.end();
-  createReadStream(entry.file).pipe(res);
-}
-
-const server = http.createServer(async (req, res) => {
-  if (req.url === '/healthz') return res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
-  for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
-  try {
-    if (await game.handle(req, res)) return;
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405).end();
-      return;
-    }
-    await serveStatic(req, res);
-  } catch (err) {
-    console.error(err);
-    if (!res.headersSent) res.writeHead(500).end('Internal error');
-    else res.destroy();
-  }
-});
-
-server.on('upgrade', (req, socket, head) => {
-  if (!game.upgrade(req, socket, head)) socket.destroy();
-});
-
-// Docker stops containers with SIGTERM, which Node ignores as PID 1 unless handled.
-for (const signal of ['SIGTERM', 'SIGINT']) {
-  process.on(signal, () => {
-    game.close();
-    server.close(() => process.exit(0));
-    server.closeAllConnections();
-    setTimeout(() => process.exit(0), 2000).unref();
-  });
-}
-
-server.listen(PORT, HOST, () => {
-  console.log(`CurveExtreme listening on http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+await serve({
+  name: 'CurveExtreme',
+  slug: 'curveextreme',
+  root,
+  census: process.env.CURVEEXTREME_CENSUS,
+  handlers: [game.handle],
+  upgrade: game.upgrade,
+  // The open sockets first: they'd hold the shutdown up.
+  close: () => game.close(),
 });

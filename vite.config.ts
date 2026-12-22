@@ -1,6 +1,8 @@
 import { defineConfig, type Plugin } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 // @ts-expect-error untyped server module
+import { createCensus } from './vendor/ewo/server/census.mjs';
+// @ts-expect-error untyped server module
 import { createGameServer } from './server/app.mjs';
 
 // The real game server inside Vite's (dev and preview), so `npm run dev` is the whole game on one
@@ -8,9 +10,14 @@ import { createGameServer } from './server/app.mjs';
 // process: a restart of the dev server ends the local games.
 function gameServer(): Plugin {
   const game = createGameServer({ dataDir: new URL('./data', import.meta.url).pathname });
+  const census = createCensus({ site: 'curveextreme' });
   const attach = (s: any) => {
-    s.middlewares.use((req: any, res: any, next: (e?: unknown) => void) => {
-      game.handle(req, res).then((done: boolean) => done || next(), next);
+    s.middlewares.use(async (req: any, res: any, next: (e?: unknown) => void) => {
+      try {
+        if (!(await census(req, res)) && !(await game.handle(req, res))) next();
+      } catch (error) {
+        next(error);
+      }
     });
     s.httpServer?.on('upgrade', (req: any, socket: any, head: any) => {
       // Vite's own socket (hot reload) asks for the 'vite-hmr' protocol; ours is /ws
