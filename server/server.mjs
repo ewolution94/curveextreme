@@ -7,6 +7,8 @@
 //
 // The environment variables are in the README.
 
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGameServer } from './app.mjs';
@@ -15,12 +17,17 @@ import { serve } from '../vendor/ewo/server/serve.mjs';
 const root = new URL('..', import.meta.url);
 const game = createGameServer({ dataDir: process.env.DATA_DIR ?? path.resolve(fileURLToPath(new URL('data', root))) });
 
+// The build writes the pre-paint script (public/boot.js) into the page; the policy names it by its hash.
+const page = readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8');
+const inline = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, code]) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`);
+
 await serve({
   name: 'CurveExtreme',
   slug: 'curveextreme',
   root,
   census: process.env.CURVEEXTREME_CENSUS,
   handlers: [game.handle],
+  csp: { 'script-src': inline },
   upgrade: game.upgrade,
   // The open sockets first: they'd hold the shutdown up.
   close: () => game.close(),

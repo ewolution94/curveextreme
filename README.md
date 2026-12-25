@@ -48,6 +48,11 @@ The plan, the decisions and the measurements: `development/plans/curveextreme.md
   who's out (its word decides), the points and the rounds. Late joiners get the round's start and
   every action so far and simulate up to now. The host can take someone out of the room (kick).
   The timings (`NET`) are data like the feel.
+- **A line that drops** (a reload, a lift, a locked phone) costs nothing for a while: the server keeps
+  the host's role 10 s, a game nobody is connected to 20 s, the seat and the team a minute, and drops a
+  page it hasn't heard from in 90 s. The page notices a dead line by a ping unanswered for 6 s, tries
+  again at once when it's shown again or the network is back, and measures the clock anew when two
+  readings contradict each other (another server after a deploy, a laptop that slept).
 - **The field** always takes the whole space the screen leaves it (no setting).
 - **On the device only**: XP (your points plus 10 for a win), levels (they unlock colours), stats.
 
@@ -59,6 +64,7 @@ npm run dev          # the page and the game server on http://localhost:6940
 npm test             # unit tests (CI runs these)
 npm run test:sim     # whole matches by random drivers, every powerup (local only)
 npm run check        # types
+node ../folio/e2e/run.mjs curveextreme   # the browser tests (tests/e2e/app.mjs), local only, with Folio's checkout next door
 npm run build && npm start   # the production server on :8080
 ```
 

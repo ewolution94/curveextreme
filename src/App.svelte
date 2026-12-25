@@ -4,8 +4,8 @@
   // the link people share: a room this device was in lately is taken again at once, any other asks
   // who you are first (Join). The shared keyboard lives in the page.
   import { onMount } from 'svelte';
-  import { online, joinRoom, leaveRoom } from './lib/online.svelte';
-  import { knowsRoom } from './lib/store';
+  import { online, joinRoom, leaveRoom, stopEntering } from './lib/online.svelte';
+  import { forgetRoom, knowsRoom } from './lib/store';
   import { unlockAudio } from './lib/sound';
   import { loadCensus } from './lib/census';
   import Bar from './components/Bar.svelte';
@@ -42,21 +42,57 @@
 
   function home() {
     if (online.view) leaveRoom();
+    stopEntering();
     local = false;
     go('/');
   }
 
+  /** The server's word that this seat is gone; anything else (a slow network, a 502) is asked again. */
+  const GONE = ['no-room', 'full', 'taken', 'kicked'];
   async function reclaim(c: string) {
     reclaiming = true;
-    const ready = new AbortController();
-    const timer = setTimeout(() => ready.abort(), 15_000);
-    try {
-      await joinRoom(c, ready.signal);
-    } catch {
-      // Join.svelte shows what's wrong (a room that's gone says so).
-    } finally {
-      clearTimeout(timer);
-      reclaiming = false;
+    while (code === c && !online.view) {
+      const ready = new AbortController();
+      const timer = setTimeout(() => ready.abort(), 15_000);
+      try {
+        await joinRoom(c, ready.signal);
+      } catch (e) {
+        if (GONE.includes((e as { code?: string }).code ?? '')) {
+          // Join.svelte shows what's wrong (a room that's gone says so).
+          forgetRoom(c);
+          break;
+        }
+        if (code === c) await new Promise((r) => setTimeout(r, 1500));
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    reclaiming = false;
+  }
+
+  /** The shared keyboard has no path of its own, but a step in the history: Back leads to the start. */
+  function openLocal() {
+    history.pushState({ local: true }, '', '/');
+    local = true;
+  }
+  function closeLocal() {
+    if (history.state?.local) history.back();
+    else local = false;
+  }
+
+  // A new screen puts its buttons where the last one's were ("Start the game" under "Back to the room"):
+  // the second tap of a double tap isn't meant for it. Keys (a click without a press) go through.
+  const screen = $derived(`${code}|${phase}|${local}|${localPlaying}`);
+  let changed = -Infinity;
+  let shown = '';
+  $effect(() => {
+    if (shown && shown !== screen) changed = performance.now();
+    shown = screen;
+  });
+  function settle(event: MouseEvent) {
+    if (event.detail > 0 && performance.now() - changed < 500) {
+      event.stopPropagation();
+      event.preventDefault();
     }
   }
 
@@ -81,15 +117,21 @@
     if (code && knowsRoom(code)) void reclaim(code);
     const onPop = () => {
       path = location.pathname;
+      local = Boolean(history.state?.local) && path === '/';
       if (online.view && codeFrom(path) !== online.view.code) leaveRoom();
+      else if (!online.view) stopEntering();
     };
+    if (history.state?.local) history.replaceState(null, '', location.pathname);
     addEventListener('popstate', onPop);
+    const onLeft = () => (path = location.pathname);
+    addEventListener('room:left', onLeft);
     setTimeout(loadCensus, 600);
     const wake = () => unlockAudio();
     addEventListener('pointerdown', wake);
     addEventListener('keydown', wake);
     return () => {
       removeEventListener('popstate', onPop);
+      removeEventListener('room:left', onLeft);
       removeEventListener('pointerdown', wake);
       removeEventListener('keydown', wake);
     };
@@ -98,9 +140,10 @@
 
 {#if !fullscreen}<Bar code={online.view?.code ?? null} onhome={home} />{/if}
 
-<main class:playing={fullscreen}>
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<main class:playing={fullscreen} onclickcapture={settle}>
   {#if local}
-    <Local onExit={() => (local = false)} bind:playing={localPlaying} />
+    <Local onExit={closeLocal} bind:playing={localPlaying} />
   {:else if phase === 'playing'}
     <Play />
   {:else if phase === 'results' || (online.view && online.results)}
@@ -112,7 +155,7 @@
       <Join {code} onback={() => go('/')} />
     {/if}
   {:else}
-    <Home onjoin={(c) => go(`/${c}`)} onlocal={() => (local = true)} />
+    <Home onjoin={(c) => go(`/${c}`)} onlocal={openLocal} />
   {/if}
 </main>
 
@@ -121,8 +164,8 @@
 <!-- How to play, opened from anywhere (src/lib/ui.svelte.ts). -->
 <Guide />
 
-{#if online.view || reclaiming}
-  <ewo-connection class="connection" class:in-game={fullscreen} state={reclaiming ? 'connecting' : online.conn}></ewo-connection>
+{#if online.view || (reclaiming && code)}
+  <ewo-connection class="connection" class:in-game={fullscreen} state={reclaiming && !online.view ? 'connecting' : online.conn}></ewo-connection>
 {/if}
 
 <style>

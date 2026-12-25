@@ -31,6 +31,9 @@ const MAX_MEMBERS = MAX_PLAYERS * 2;
 const MAX_ROOMS = 200;
 const EMPTY_FOR = 10 * 60 * 1000; // an empty room goes after ten minutes
 const SESSION_FOR = 60 * 1000; // a reservation not used within a minute lapses
+const HOST_AWAY = 10 * 1000; // a host whose line dropped keeps the room this long (a reload, a lift)
+const GAME_ALONE = 20 * 1000; // a game nobody is connected to goes on this long
+const SILENT = 90 * 1000; // a page that hasn't pinged for this long is gone (a hidden tab pings once a minute)
 const ID = /^[a-z0-9-]{8,64}$/i;
 
 const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
@@ -117,8 +120,9 @@ export function createRooms({ profiles, clock = () => performance.now(), randomI
       ws.close(4401);
       return;
     }
-    const conn = { ws, id: s.id, room: s.room, send: (type, payload) => ws.sendBinary(encode([type, payload])) };
+    const conn = { ws, id: s.id, room: s.room, seen: Date.now(), send: (type, payload) => ws.sendBinary(encode([type, payload])) };
     ws.on('message', (data, binary) => {
+      conn.seen = Date.now();
       if (!binary) return;
       let msg;
       try {
@@ -167,6 +171,7 @@ export function createRooms({ profiles, clock = () => performance.now(), randomI
           team: this.smallestTeam(),
           conn: null,
           reserved: Date.now(),
+          away: Date.now(), // since when there's no line
         };
         this.members.set(m.id, m);
       } else {
@@ -185,7 +190,8 @@ export function createRooms({ profiles, clock = () => performance.now(), randomI
         m.conn.ws.close(4000);
       }
       m.conn = conn;
-      if (!this.host || !this.members.get(this.host)?.conn) this.host = m.id;
+      this.emptySince = 0;
+      if (this.hostGone()) this.host = m.id;
       conn.send(DOWN.INIT, this.init(m));
       this.broadcast(DOWN.UPDATE, { view: this.view() }, conn);
     }
@@ -193,9 +199,11 @@ export function createRooms({ profiles, clock = () => performance.now(), randomI
     disconnect(conn) {
       const m = this.members.get(conn.id);
       if (!m || m.conn !== conn) return;
+      // The line dropped (a reload, a lift, a locked phone): the seat, the team and the host's role wait
+      // for them a while; the sweep below gives them up.
       m.conn = null;
+      m.away = m.reserved = Date.now();
       if (this.playing(m.id)) this.letGo(m.id);
-      else this.members.delete(m.id);
       this.afterLeave();
     }
 
@@ -205,22 +213,45 @@ export function createRooms({ profiles, clock = () => performance.now(), randomI
       conn.ws.close(1000);
       if (!m || m.conn !== conn) return;
       m.conn = null;
+      m.away = 0; // left on purpose: nothing waits for them
       if (this.playing(m.id)) this.letGo(m.id);
       else this.members.delete(m.id);
       this.afterLeave();
     }
 
+    /** Nobody to wait for: the host left, was never there, or has been away too long. */
+    hostGone(now = Date.now()) {
+      const m = this.members.get(this.host);
+      return !m || (!m.conn && now - m.away > HOST_AWAY);
+    }
+
     afterLeave() {
       const connected = [...this.members.values()].filter((m) => m.conn);
-      if (!connected.length) {
-        this.emptySince = Date.now();
-        this.halt();
-        this.phase = 'lobby';
-        this.game = null;
+      if (connected.length) {
+        if (this.hostGone()) this.host = connected[0].id;
+        this.broadcast(DOWN.UPDATE, { view: this.view() });
+      } else this.emptySince ||= Date.now();
+    }
+
+    /** Every few seconds: lines that fell silent, seats nobody came back to, the host's role, a game left alone. */
+    sweep(now) {
+      for (const m of this.members.values()) if (m.conn && now - m.conn.seen > SILENT) m.conn.ws.close(4408);
+      const host = this.host;
+      const before = this.members.size;
+      for (const [id, m] of this.members) if (!m.conn && !this.playing(id) && now - m.reserved > SESSION_FOR) this.members.delete(id);
+      const connected = [...this.members.values()].filter((m) => m.conn);
+      if (connected.length) {
+        if (this.hostGone(now)) this.host = connected[0].id;
+        if (this.host !== host || this.members.size !== before) this.broadcast(DOWN.UPDATE, { view: this.view() });
         return;
       }
-      if (!this.members.get(this.host)?.conn) this.host = connected[0].id;
-      this.broadcast(DOWN.UPDATE, { view: this.view() });
+      this.emptySince ||= now;
+      if (this.phase !== 'lobby' && now - this.emptySince > GAME_ALONE) {
+        this.halt();
+        this.game = null;
+        this.results = null;
+        this.phase = 'lobby';
+      }
     }
 
     kick(conn, id) {
@@ -243,6 +274,7 @@ export function createRooms({ profiles, clock = () => performance.now(), randomI
       if (!this.playing(id)) this.members.delete(id);
       const was = m.conn;
       m.conn = null;
+      m.away = 0;
       if (was) {
         was.room = null;
         was.send(DOWN.KICKED, {});
@@ -358,7 +390,7 @@ export function createRooms({ profiles, clock = () => performance.now(), randomI
       }
       if (Number.isFinite(patch.target)) s.target = Math.max(0, Math.min(500, Math.round(patch.target)));
       if (Number.isFinite(patch.teamTarget)) s.teamTarget = Math.max(1, Math.min(50, Math.round(patch.teamTarget)));
-      if (Array.isArray(patch.powerups)) s.powerups = patch.powerups.filter((k) => POWERUPS[k]);
+      if (Array.isArray(patch.powerups)) s.powerups = POWERUP_KINDS.filter((k) => patch.powerups.includes(k));
       if (Number.isFinite(patch.rate)) s.rate = Math.max(0.1, Math.min(5, patch.rate));
       if (patch.feel && typeof patch.feel === 'object') s.feel = cleanFeel(patch.feel, s.feel);
       if (patch.arena && typeof patch.arena === 'object') s.arena = cleanArena(patch.arena, s.arena);
@@ -436,6 +468,20 @@ export function createRooms({ profiles, clock = () => performance.now(), randomI
       this.game.timer = null;
     }
 
+    /** A fault in one room's round ends that game, not the server and every other room with it. */
+    safely(step) {
+      try {
+        step();
+      } catch (err) {
+        console.error(`room ${this.code}:`, err);
+        this.halt();
+        this.game = null;
+        this.results = null;
+        this.phase = 'lobby';
+        this.broadcast(DOWN.UPDATE, { view: this.view() });
+      }
+    }
+
     /** The next round, a moment from now. */
     countdown() {
       const g = this.game;
@@ -444,7 +490,7 @@ export function createRooms({ profiles, clock = () => performance.now(), randomI
       g.tl = null;
       this.broadcast(DOWN.COUNTDOWN_START, g.countdown);
       clearTimeout(g.timer);
-      g.timer = setTimeout(() => this.beginRound(), NET.between);
+      g.timer = setTimeout(() => this.safely(() => this.beginRound()), NET.between);
     }
 
     beginRound() {
@@ -479,7 +525,7 @@ export function createRooms({ profiles, clock = () => performance.now(), randomI
       const g = this.game;
       clearTimeout(g.timer);
       const next = g.at + NET.authority + (g.tl.k + 1) * this.frameMs();
-      g.timer = setTimeout(() => this.run(), Math.max(0, next - clock()));
+      g.timer = setTimeout(() => this.safely(() => this.run()), Math.max(0, next - clock()));
     }
 
     /** Simulates up to the clock, NET.authority behind it; announces who's out; ends the round. */
@@ -595,14 +641,10 @@ export function createRooms({ profiles, clock = () => performance.now(), randomI
     peek,
     connect,
     /** Every few seconds: lapsed reservations, members who never came, rooms left empty. */
-    sweep() {
-      const now = Date.now();
+    sweep(now = Date.now()) {
       for (const [key, s] of sessions) if (s.until < now) sessions.delete(key);
       for (const [code, room] of rooms) {
-        for (const [id, m] of room.members) {
-          if (!m.conn && !room.playing(id) && now - m.reserved > SESSION_FOR) room.members.delete(id);
-        }
-        if (!room.members.size && !room.emptySince) room.emptySince = now;
+        room.sweep(now);
         if (room.emptySince && now - room.emptySince > EMPTY_FOR) {
           room.halt();
           rooms.delete(code);

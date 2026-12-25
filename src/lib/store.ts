@@ -10,9 +10,8 @@ export function load<T>(key: string, fallback: T): T {
     const raw = localStorage.getItem(key);
     if (raw == null) return fallback;
     const value = JSON.parse(raw);
-    return value && typeof value === 'object' && !Array.isArray(value) && fallback && typeof fallback === 'object' && !Array.isArray(fallback)
-      ? { ...fallback, ...value }
-      : (value as T);
+    if (!fallback || typeof fallback !== 'object') return typeof value === typeof fallback ? value : fallback;
+    return value && typeof value === 'object' && !Array.isArray(value) ? { ...fallback, ...value } : fallback;
   } catch {
     return fallback;
   }
@@ -35,7 +34,11 @@ const NAME_MAX = 20;
 export function identity(): { id: string; secret: string; name: string; colour: string; avatar: Avatar } {
   const me = load<{ id: string; secret: string; name: string; colour: string; avatar: Avatar | null }>('cx-me', { id: '', secret: '', name: '', colour: '', avatar: null });
   let changed = false;
-  if (!me.id || !me.secret) {
+  // The server's own check (server/rooms.mjs): anything else is refused, so it's made anew.
+  const holds = (v: unknown) => typeof v === 'string' && /^[a-z0-9-]{8,64}$/i.test(v);
+  if (typeof me.name !== 'string') me.name = '';
+  if (typeof me.colour !== 'string') me.colour = '';
+  if (!holds(me.id) || !holds(me.secret)) {
     me.id = `p-${hex(8)}`;
     me.secret = `s-${hex(16)}`;
     changed = true;
@@ -58,7 +61,7 @@ const ROOM_HOURS = 12;
 
 export function knowsRoom(code: string) {
   const rooms = load<Record<string, number>>(ROOMS, {});
-  return Date.now() - (rooms[code] ?? 0) < ROOM_HOURS * 3600_000;
+  return Date.now() - (Number(rooms[code]) || 0) < ROOM_HOURS * 3600_000;
 }
 
 export function rememberRoom(code: string) {

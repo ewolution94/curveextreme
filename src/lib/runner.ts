@@ -87,6 +87,16 @@ export class RoundRunner {
     return T;
   }
 
+  /** The same round as another runner's, after a reconnect: what that one handed out isn't handed out again. */
+  follow(before: RoundRunner) {
+    this.presented = new Set(before.presented);
+  }
+
+  /** It happened just now, not while the page was away or before it came: worth a sound and a burst. */
+  isNow(e: RoundEvent) {
+    return this.frameAt(performance.now()) - e.k < this.round.rate;
+  }
+
   on(fn: (e: RoundEvent) => void) {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);

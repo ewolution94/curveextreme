@@ -26,6 +26,10 @@ let room: { code: string; who: () => Who } | null = null;
 let retry = 0;
 let pingTimer = 0;
 let retryTimer = 0;
+/** When the oldest ping without an answer went out; 0 when everything was answered. */
+let unanswered = 0;
+const SILENCE = 6000; // a ping this long without an answer: the line is dead, even if nobody said so
+const OPENING = 10_000;
 
 export function on(type: number, fn: (payload: any) => void) {
   if (!handlers.has(type)) handlers.set(type, new Set());
@@ -81,13 +85,29 @@ export function peek(code: string, signal?: AbortSignal): Promise<{ exists: bool
 }
 
 function ping() {
-  send(UP.PING, [performance.now()]);
+  const now = performance.now();
+  if (ws && unanswered && now - unanswered > SILENCE) return lost(ws);
+  if (!isOpen()) return;
+  unanswered ||= now;
+  send(UP.PING, [now]);
 }
+
+/** Coming back to the page, or to a network: look at the line now, not at the next turn. */
+function look() {
+  if (document.visibilityState === 'hidden' || !room) return;
+  if (ws) ping();
+  else if (retryTimer) {
+    clearTimeout(retryTimer);
+    void again();
+  }
+}
+addEventListener('online', look);
+document.addEventListener('visibilitychange', look);
 
 /** Opens the room's socket with a reservation's session. `who` is asked again for each reconnect. */
 export function connect(code: string, session: string, who: () => Who) {
+  disconnect(); // from a room before
   room = { code, who };
-  clearTimeout(retryTimer);
   open(session);
 }
 
@@ -96,17 +116,23 @@ function open(session: string) {
   const socket = new WebSocket(url);
   socket.binaryType = 'arraybuffer';
   ws = socket;
+  unanswered = 0;
+  const opening = setTimeout(() => lost(socket), OPENING);
   setState(retry ? 'reconnecting' : 'connecting');
   socket.addEventListener('open', () => {
-    retry = 0;
+    clearTimeout(opening);
+    if (ws !== socket) return;
     setState('online');
     clearInterval(pingTimer);
     // a few quick readings for the clock, then one every NET.ping
     ping();
-    for (const ms of [120, 260, 420]) setTimeout(ping, ms);
+    for (const ms of [120, 260, 420]) setTimeout(() => ws === socket && ping(), ms);
     pingTimer = window.setInterval(ping, NET.ping);
   });
   socket.addEventListener('message', (ev) => {
+    if (ws !== socket) return;
+    unanswered = 0;
+    retry = 0;
     let msg: any;
     try {
       msg = decode(new Uint8Array(ev.data as ArrayBuffer));
@@ -119,41 +145,62 @@ function open(session: string) {
     for (const fn of handlers.get(type) ?? []) fn(payload);
   });
   socket.addEventListener('close', (ev) => {
-    clearInterval(pingTimer);
-    if (ws !== socket) return;
-    ws = null;
-    if (!room) return;
+    clearTimeout(opening);
     // kicked, or the same player in a newer tab: this page's line ends here
-    if (ev.code === 4403 || ev.code === 4000) return end(ev.code === 4403 ? 'kicked' : 'elsewhere');
-    setState('reconnecting');
-    retry = Math.min(retry + 1, 6);
-    retryTimer = window.setTimeout(again, 300 * 2 ** (retry - 1));
+    if (ws === socket && room && (ev.code === 4403 || ev.code === 4000)) {
+      ws = null;
+      clearInterval(pingTimer);
+      return end(ev.code === 4403 ? 'kicked' : 'elsewhere');
+    }
+    lost(socket);
   });
 }
 
-async function again() {
+/** This line is gone: a new one, after a pause that grows. */
+function lost(socket: WebSocket) {
+  if (ws !== socket) return;
+  ws = null;
+  clearInterval(pingTimer);
+  socket.close();
   if (!room) return;
+  setState('reconnecting');
+  later();
+}
+
+function later() {
+  retry = Math.min(retry + 1, 6);
+  clearTimeout(retryTimer);
+  retryTimer = window.setTimeout(again, 300 * 2 ** (retry - 1));
+}
+
+async function again() {
+  retryTimer = 0;
+  const mine = room;
+  if (!mine) return;
   try {
-    const seat = await reserve(room.code, room.who());
-    if (room) open(seat.session);
+    const seat = await reserve(mine.code, mine.who(), AbortSignal.timeout(OPENING));
+    if (room === mine) open(seat.session);
   } catch (e) {
+    if (room !== mine) return;
     const code = (e as NetError).code;
     if (code === 'no-room' || code === 'kicked' || code === 'taken') return end(code);
-    retry = Math.min(retry + 1, 6);
-    retryTimer = window.setTimeout(again, 300 * 2 ** (retry - 1));
+    later();
   }
 }
 
 function end(code: string) {
   room = null;
   clearTimeout(retryTimer);
+  retryTimer = 0;
   for (const fn of endListeners) fn(code);
 }
 
 /** Leaves the room's line (the page says LEAVE first). */
 export function disconnect() {
   room = null;
+  retry = 0;
   clearTimeout(retryTimer);
+  retryTimer = 0;
   clearInterval(pingTimer);
   const socket = ws;
   ws = null;

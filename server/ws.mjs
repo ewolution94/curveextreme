@@ -137,6 +137,8 @@ export class WebSocketConnection extends EventEmitter {
     this.write(0x8, body);
     this.open = false;
     this.socket.end();
+    // A line that's dead without having said so never finishes that goodbye.
+    setTimeout(() => this.socket.destroy(), 5000).unref();
     this.closed();
   }
 

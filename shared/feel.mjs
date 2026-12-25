@@ -89,7 +89,10 @@ export function cleanFeel(input, base = CLASSIC) {
     const v = Number(input[key]);
     if (!Number.isFinite(v)) continue;
     const dial = DIALS.find((d) => d.key === key);
-    out[key] = dial ? Math.min(dial.max, Math.max(dial.min, v)) : v;
+    // No dial (the field's proportions, where curves and powerups may come up): a quarter to four times the
+    // measured one. A field a million units wide would stop the server for every room.
+    const [min, max] = dial ? [dial.min, dial.max] : [CLASSIC[key] / 4, CLASSIC[key] * 4];
+    out[key] = Math.min(max, Math.max(min, v));
   }
   out.tickRate = Math.round(out.tickRate);
   return out;

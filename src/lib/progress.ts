@@ -32,7 +32,11 @@ const EMPTY: Progress = {
 
 export function progress(): Progress {
   const p = load<Progress>('cx-progress', EMPTY);
-  return { xp: p.xp ?? 0, stats: { ...EMPTY.stats, ...(p.stats ?? {}) } };
+  // Each number for itself: one that got damaged starts over, the others stay.
+  const count = (v: unknown) => (typeof v === 'number' && v >= 0 && v < 1e9 ? v : 0);
+  const kept = (p.stats && typeof p.stats === 'object' ? p.stats : {}) as Record<string, unknown>;
+  const stats = Object.fromEntries(Object.keys(EMPTY.stats).map((key) => [key, count(kept[key])])) as Stats;
+  return { xp: count(p.xp), stats };
 }
 
 /** The XP a level starts at: 0, 50, 150, 300, 500, … (25 × n × (n − 1)). */

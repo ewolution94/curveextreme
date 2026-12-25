@@ -5,5 +5,10 @@
     "lang": { "family": true },
     "sounds": { "family": true, "default": true }
   },
-  "notices": []
+  "notices": [
+    {"note": "Reload the page or lose the network for a moment, and you’re still the host, in your team.", "title": {"en": "Still the host after a reload", "de": "Nach dem Neuladen weiter Host"}, "body": {"de": "Wer kurz das Netz verliert oder die Seite neu lädt, bleibt Host und in seinem Team. Bei schlechtem Netz verbindet sich das Spiel von selbst neu."}, "href": "/"},
+    {"note": "Leaving a room takes you to the start page, and so does Back.", "title": {"en": "Back leads to the start", "de": "Zurück führt zum Start"}, "body": {"de": "Einen Raum verlassen oder „Zurück“ führt jetzt zur Startseite statt noch einmal zum Beitreten oder ganz aus der App."}, "href": "/"},
+    {"note": "One keyboard: remove a seat and add another, and use Ctrl or Alt to steer.", "title": {"en": "One keyboard, repaired", "de": "Eine Tastatur, repariert"}, "body": {"de": "Plätze lassen sich wieder entfernen und neu hinzufügen, und auch Strg und Alt lenken."}, "href": "/"},
+    {"note": "The field fits on small phones held sideways.", "title": {"en": "Fits small phones", "de": "Passt auf kleine Handys"}, "body": {"de": "Auf kleinen Handys im Querformat ist das ganze Spielfeld zu sehen, und die Einstellungen sind erreichbar."}, "href": "/"}
+  ]
 }

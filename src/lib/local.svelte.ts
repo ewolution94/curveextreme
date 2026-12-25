@@ -74,11 +74,13 @@ export class LocalGame {
   }
 
   private onEvent(e: RoundEvent) {
-    if (e.e === 'phase' && e.p === 'draw') sfx.go();
-    if (e.e === 'phase' && e.p === 'linger') sfx.round(true);
-    if (e.e === 'die') sfx.crash(true);
-    if (e.e === 'pu+') sfx.spawn();
-    if (e.e === 'pu-') sfx.pick(true);
+    if (this.runner?.isNow(e)) {
+      if (e.e === 'phase' && e.p === 'draw') sfx.go();
+      if (e.e === 'phase' && e.p === 'linger') sfx.round(true);
+      if (e.e === 'die') sfx.crash(true);
+      if (e.e === 'pu+') sfx.spawn();
+      if (e.e === 'pu-') sfx.pick(true);
+    }
     if (['phase', 'score', 'done', 'die'].includes(e.e)) this.state.version++;
     if (e.e !== 'done' || !this.runner) return;
     this.match.applyRound(this.runner.round.result());

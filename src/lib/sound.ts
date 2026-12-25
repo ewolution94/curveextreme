@@ -14,7 +14,8 @@ export function unlockAudio() {
   if (!on) return;
   try {
     ctx ??= new AudioContext();
-    if (ctx.state === 'suspended') void ctx.resume();
+    // 'interrupted' on an iPhone, after a call or the lock screen
+    if (ctx.state !== 'running') void ctx.resume();
   } catch {
     ctx = null;
   }

@@ -123,6 +123,8 @@
     position: fixed;
     inset: 0;
     display: grid;
+    /* No wider than the screen, so the field shrinks to what's left beside the board. */
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     justify-items: center;
     row-gap: 16px;

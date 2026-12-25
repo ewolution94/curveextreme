@@ -39,16 +39,21 @@ export class Steering {
   }
 }
 
-const typing = (t: EventTarget | null) => {
-  const el = t as HTMLElement | null;
+/** The key belongs to what has the focus: a field (inside an element's shadow too), a slider, a choice. */
+const typing = (e: KeyboardEvent) => {
+  const el = (e.composedPath()[0] ?? e.target) as HTMLElement | null;
   if (!el?.tagName) return false;
-  return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
+  if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable) return true;
+  return e.code.startsWith('Arrow') && e.composedPath().some((n) => /^EWO-(SLIDER|SEGMENTED|SWITCH)$/.test((n as HTMLElement).tagName ?? ''));
 };
 
 /** Keys to steerings: code → [steering, side]. Returns the unbind. */
 export function bindKeys(keys: Map<string, [Steering, number]>) {
+  // A shortcut isn't steering, unless its Ctrl or Alt is somebody's key here.
+  const mine = (name: string) => keys.has(`${name}Left`) || keys.has(`${name}Right`);
+  const shortcut = (e: KeyboardEvent) => (e.metaKey && !mine('Meta')) || (e.ctrlKey && !mine('Control')) || (e.altKey && !mine('Alt'));
   const down = (e: KeyboardEvent) => {
-    if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (typing(e) || shortcut(e)) return;
     const hit = keys.get(e.code);
     if (!hit) return;
     e.preventDefault();

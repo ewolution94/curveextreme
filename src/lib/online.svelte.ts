@@ -81,9 +81,14 @@ function newRound(start: any, at: number, past?: { actions: any[]; deaths: [numb
   finishStats();
   const zero = () => clock.toPage(at);
   const p = start.players.findIndex((x: any) => x.id === me.id);
+  const before = game.runner;
   const r = new RoundRunner(start, zero, { own: p >= 0 ? [p] : [], shift: p >= 0 ? 0 : -NET.watch });
   for (const a of past?.actions ?? []) r.insert(toAction(a));
   for (const [k, q] of past?.deaths ?? []) r.kill(k, q);
+  if (past && before?.no === r.no && before.start.seed === start.seed) {
+    r.follow(before);
+    if (counted.has(before)) counted.add(r);
+  }
   num = p >= 0 ? (past?.nums?.[p] ?? 0) : 0;
   r.on(onEvent);
   game.runner = r;
@@ -97,10 +102,12 @@ function onEvent(e: RoundEvent) {
   const r = game.runner;
   if (!r) return;
   const p = mine();
+  // A page that joins or comes back runs through the whole round at once: no sounds for what's long past.
+  const heard = r.isNow(e);
   switch (e.e) {
     case 'phase':
-      if (e.p === 'draw') sfx.go();
-      if (e.p === 'linger') {
+      if (e.p === 'draw' && heard) sfx.go();
+      if (e.p === 'linger' && heard) {
         const won = r.start.type === 'teams' ? p >= 0 && e.winner === r.start.players[p].team : e.winner === p;
         sfx.round(won && p >= 0);
       }
@@ -108,14 +115,14 @@ function onEvent(e: RoundEvent) {
     case 'die':
       if (p >= 0 && e.by === p) stats.kills! += 1;
       if (e.p === p && !r.round.playerAlive(p)) stats.deaths! += 1;
-      sfx.crash(e.p === p);
+      if (heard) sfx.crash(e.p === p);
       break;
     case 'pu+':
-      sfx.spawn();
+      if (heard) sfx.spawn();
       break;
     case 'pu-':
       if (e.p === p) stats.powerups! += 1;
-      sfx.pick(e.p === p);
+      if (heard) sfx.pick(e.p === p);
       break;
   }
   if (['phase', 'score', 'done', 'die'].includes(e.e)) online.version++;
@@ -210,7 +217,8 @@ function setView(v: RoomView) {
   online.view = v;
   online.error = '';
   rememberRoom(v.code);
-  if (location.pathname !== `/${v.code}`) history.replaceState(null, '', `/${v.code}`);
+  // Opened from the start page: Back leads there again.
+  if (location.pathname !== `/${v.code}`) history[location.pathname === '/' ? 'pushState' : 'replaceState'](null, '', `/${v.code}`);
   if (v.phase === 'lobby') {
     game.runner = null;
     online.countdown = null;
@@ -223,6 +231,7 @@ function setView(v: RoomView) {
   if (v.phase === 'results' && before !== 'results' && v.results) {
     finishStats();
     online.results = v.results;
+    online.xpGained = 0; // a game you only watched brings none
     const mineAt = v.results.standings.find((s: any) => s.id === me.id);
     if (mineAt && before === 'playing') {
       const won = v.results.type === 'teams' ? v.results.winner === mineAt.team : v.results.winner === me.id;
@@ -245,6 +254,7 @@ export function updateMe(patch: { name?: string; colour?: string; team?: number;
 /** Waits for the room's first message after a reservation (the button that asked holds). */
 function entered(code: string, signal?: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(new net.NetError('timeout'));
     const done = () => {
       offInit();
       offEnd();
@@ -265,12 +275,31 @@ function entered(code: string, signal?: AbortSignal) {
   });
 }
 
-async function enter(code: string | null, signal?: AbortSignal) {
+let entering: AbortController | null = null;
+
+/** Whoever goes Back (or somewhere else) while a room opens isn't pulled into it. */
+export function stopEntering() {
+  entering?.abort();
+}
+
+async function enter(code: string | null, given?: AbortSignal) {
   online.error = '';
-  const seat = await net.reserve(code, who(), signal);
-  const ready = entered(seat.code, signal);
-  net.connect(seat.code, seat.session, who);
-  await ready;
+  stopEntering();
+  const mine = (entering = new AbortController());
+  const signal = given ? AbortSignal.any([given, mine.signal]) : mine.signal;
+  try {
+    const seat = await net.reserve(code, who(), signal);
+    if (signal.aborted) throw new net.NetError('timeout');
+    const ready = entered(seat.code, signal);
+    net.connect(seat.code, seat.session, who);
+    await ready;
+  } catch (e) {
+    // Given up: the line isn't left trying in the background.
+    if (entering === mine) net.disconnect();
+    throw e;
+  } finally {
+    if (entering === mine) entering = null;
+  }
 }
 
 /** A new room; resolves once it's here (the button that asked waits for it). */
@@ -283,7 +312,9 @@ export const joinRoom = (code: string, signal?: AbortSignal) => enter(code.toUpp
 export const peekRoom = (code: string, signal?: AbortSignal) => net.peek(code.toUpperCase(), signal);
 
 export function leaveRoom() {
-  if (online.view) forgetRoom(online.view.code);
+  const code = online.view?.code;
+  if (code) forgetRoom(code);
+  stopEntering();
   net.send(UP.LEAVE, {});
   net.disconnect();
   online.view = null;
@@ -291,7 +322,8 @@ export function leaveRoom() {
   online.error = '';
   online.countdown = null;
   game.runner = null;
-  history.replaceState(null, '', '/');
+  if (code && location.pathname === `/${code}`) history.replaceState(null, '', '/');
+  dispatchEvent(new Event('room:left')); // App.svelte's path follows
 }
 
 export const settings = (patch: object) => net.send(UP.SETTINGS, patch);

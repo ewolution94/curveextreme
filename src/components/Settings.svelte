@@ -36,6 +36,14 @@
   } = $props();
 
   let sure: 'end' | 'leave' | 'local' | null = $state(null);
+  /** "Yes, end it" stands where "End the game" was: the second tap of a double tap isn't an answer. */
+  let asked = 0;
+  $effect(() => {
+    if (sure) asked = performance.now();
+  });
+  function tooSoon(event: Event) {
+    if (performance.now() - asked < 500) event.stopPropagation();
+  }
   let error = $state('');
   let code = $state('');
   let codeWrong = $state(false);
@@ -86,7 +94,7 @@
   {#if shown}
     <div class="guide"><GuideRow before={onclose} /></div>
     {#if game || onendlocal}
-      <section class="game">
+      <section class="game" onclickcapture={tooSoon}>
         <h3 class="label">{t('This game')}</h3>
         {#if sure === 'end'}
           <p class="sure">{t('End the game for everyone?')}</p>

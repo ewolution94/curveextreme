@@ -21,7 +21,10 @@ let ownSound = typeof stored.sound === 'boolean' ? stored.sound : undefined;
 export const prefs = $state({
   v: VERSION,
   sound: soundFor(ownSound, readConfig().sounds),
-  seatKeys: Array.isArray(stored.seatKeys) ? (stored.seatKeys as [string, string][]) : DEFAULT_SEAT_KEYS.map((p) => [...p] as [string, string]),
+  seatKeys: DEFAULT_SEAT_KEYS.map((p, i) => {
+    const own = Array.isArray(stored.seatKeys) ? stored.seatKeys[i] : null;
+    return (Array.isArray(own) && own.length === 2 && own.every((k) => typeof k === 'string' && k) ? own : [...p]) as [string, string];
+  }),
 });
 
 setSound(prefs.sound);

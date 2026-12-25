@@ -49,8 +49,13 @@
   /** The host's sheet for someone else: take them out of the room. */
   let other: Member | null = $state(null);
   let otherShown: Member | null = $state(null);
+  /** The sheet comes up under the finger: the second tap of a double tap on a name isn't a yes. */
+  let asked = -Infinity;
   $effect(() => {
-    if (other) otherShown = other;
+    if (other) {
+      otherShown = other;
+      asked = performance.now();
+    }
   });
   let name = $state('');
   $effect(() => {
@@ -70,6 +75,14 @@
   function openYou() {
     name = me?.name ?? '';
     youOpen = true;
+  }
+
+  /** A typed number as the server will take it, shown that way too; an empty field keeps what was there. */
+  function number(event: Event, min: number, max: number, before: number, set: (n: number) => void) {
+    const field = event.target as HTMLInputElement;
+    const n = field.value.trim() && Number.isFinite(Number(field.value)) ? Math.max(min, Math.min(max, Math.round(Number(field.value)))) : before;
+    field.value = String(n);
+    if (n !== before) set(n);
   }
 
   function togglePowerup(kind: string) {
@@ -92,20 +105,22 @@
 {#snippet playerRow(m: Member)}
   {@const mine = m.id === myId()}
   {@const tappable = mine || host}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <svelte:element
     this={tappable ? 'button' : 'div'}
     class="player"
     class:me={mine}
     type={tappable ? 'button' : undefined}
     onclick={tappable ? () => (mine ? openYou() : (other = m)) : undefined}
-    role={tappable ? undefined : 'listitem'}
   >
     <Avatar avatar={m.avatar} size={32} />
     <i class="swatch" style:background={m.colour}></i>
     <span class="name">{m.name}</span>
-    {#if mine}<small>{t('You')}</small>{/if}
-    {#if m.id === v.host}<small>{t('Host')}</small>{/if}
-    {#if s.type === 'teams'}<small class="team">{t('Team {n}', { n: m.team + 1 })}</small>{/if}
+    <span class="tags">
+      {#if mine}<small>{t('You')}</small>{/if}
+      {#if m.id === v.host}<small>{t('Host')}</small>{/if}
+      {#if s.type === 'teams'}<small class="team">{t('Team {n}', { n: m.team + 1 })}</small>{/if}
+    </span>
     {#if tappable}<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{/if}
   </svelte:element>
 {/snippet}
@@ -130,13 +145,13 @@
         <span class="label num">{seated.length}/{MAX}</span>
       </div>
       <div class="chairs" role="list">
-        {#each seated as m (m.id)}{@render playerRow(m)}{/each}
+        {#each seated as m (m.id)}<div class="li" role="listitem">{@render playerRow(m)}</div>{/each}
       </div>
       <p class="hint">{host ? t('Tap yourself to change your seal, colour or team, someone else to take them out of the room.') : t('Tap yourself to change your seal, colour or team.')}</p>
       {#if watching.length}
         <span class="label">{t('Watching')}</span>
         <div class="chairs" role="list">
-          {#each watching as m (m.id)}{@render playerRow(m)}{/each}
+          {#each watching as m (m.id)}<div class="li" role="listitem">{@render playerRow(m)}</div>{/each}
         </div>
       {/if}
     </section>
@@ -186,7 +201,7 @@
           <span class="label">{t('Rounds to win')}</span>
           {#if host}
             <input class="input num short" type="number" min="1" max="50" value={s.teamTarget} aria-label={t('Rounds to win')}
-              onchange={(e) => settings({ teamTarget: Number((e.target as HTMLInputElement).value) })} />
+              onchange={(e) => number(e, 1, 50, s.teamTarget, (n) => settings({ teamTarget: n }))} />
           {:else}
             <b class="value num">{s.teamTarget}</b>
           {/if}
@@ -200,7 +215,7 @@
             </ewo-segmented>
             {#if s.target}
               <input class="input num short" type="number" min="1" max="500" value={s.target} aria-label={t('Target')}
-                onchange={(e) => settings({ target: Number((e.target as HTMLInputElement).value) })} />
+                onchange={(e) => number(e, 1, 500, s.target, (n) => settings({ target: n }))} />
             {/if}
           {:else}
             <b class="value num">{s.target || targetFor(here.length)}</b>
@@ -303,6 +318,7 @@
           class="btn danger-fill"
           type="button"
           onclick={() => {
+            if (performance.now() - asked < 600) return;
             if (other) kick(other.id);
             other = null;
           }}>{t('Take them out')}</button
@@ -316,6 +332,7 @@
 <style>
   .lobby {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
     max-width: 520px;
     margin: 12px auto 0;
@@ -381,7 +398,12 @@
     display: flex;
     flex-direction: column;
   }
+  .li {
+    display: flex;
+  }
   .player {
+    flex: 1 1 auto;
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -427,7 +449,21 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
+  .tags {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px 6px;
+  }
+  /* The name keeps its room: more than two tags go on a second line. */
+  @media (max-width: 420px) {
+    .tags {
+      max-width: 100px;
+    }
+  }
   .player small {
+    white-space: nowrap;
     padding: 3px 7px 2px;
     border-radius: 4px;
     background: rgb(176 122 255 / 0.14);
@@ -439,6 +475,19 @@
   .player small.team {
     background: rgb(255 255 255 / 0.08);
     color: var(--ink-2);
+  }
+  @media (max-width: 359px) {
+    .player {
+      gap: 6px;
+      padding-right: 2px;
+    }
+    .player .swatch {
+      width: 10px;
+    }
+    .player small {
+      padding-inline: 5px;
+      letter-spacing: 0.06em;
+    }
   }
   .setting {
     display: flex;

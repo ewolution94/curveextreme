@@ -32,8 +32,10 @@
   let arena = $state<{ shape: string; size: string; pillars: boolean; patches: boolean }>({ ...DEFAULT_ARENA });
   let profile = $state('');
   let profiles = $state<{ builtIn: any[]; saved: any[] }>({ builtIn: Object.values(BUILT_IN), saved: [] });
-  let binding = $state<{ seat: number; step: 0 | 1 } | null>(null);
+  let binding = $state<{ id: string; step: 0 | 1 } | null>(null);
   let game = $state<LocalGame | null>(null);
+  /** The five targets don't fit in five equal parts there. */
+  const narrow = innerWidth < 480;
   let settingsOpen = $state(false);
   let settingsButton: HTMLElement | undefined = $state();
 
@@ -58,23 +60,45 @@
   }
 
   function bindNext(e: KeyboardEvent) {
-    if (!binding) return;
+    if (!binding || game) return;
     e.preventDefault();
+    if (e.repeat) return; // still the last key, held
     if (e.code === 'Escape') {
       binding = null;
       return;
     }
-    const s = seats[binding.seat];
+    const s = seats.find((x) => x.id === binding!.id);
+    if (!s) return void (binding = null);
     s.keys[binding.step] = e.code;
-    if (binding.step === 0) binding = { seat: binding.seat, step: 1 };
+    if (binding.step === 0) binding = { id: s.id, step: 1 };
     else {
-      prefs.seatKeys[binding.seat] = [...s.keys] as [string, string];
+      prefs.seatKeys[slotOf(s)] = [...s.keys] as [string, string];
       savePrefs();
       binding = null;
     }
   }
 
+  /** A seat's place (its name, colour and keys come with it), whoever sits before it. */
+  const slotOf = (s: LocalSeat) => Number(s.id.slice(5));
+  function addSeat() {
+    const free = [0, 1, 2, 3].find((i) => !seats.some((s) => slotOf(s) === i))!;
+    const next = seat(free);
+    const used = new Set(seats.map((s) => s.colour));
+    if (used.has(next.colour)) next.colour = BASE.find((c) => !used.has(c.hex))!.hex;
+    seats.push(next);
+  }
+  // The seats move up when one goes, and the next × is under the finger: a double tap takes one.
+  let removed = -Infinity;
+  function removeSeat(id: string) {
+    if (performance.now() - removed < 500) return;
+    removed = performance.now();
+    if (binding?.id === id) binding = null;
+    seats = seats.filter((s) => s.id !== id);
+  }
+
   function begin() {
+    binding = null;
+    for (const s of seats) if (!s.name.trim()) s.name = t(NAMES[slotOf(s)]);
     const all = [...profiles.builtIn, ...profiles.saved];
     const feel = admin.on && profile ? all.find((p) => p.name === profile) : undefined;
     const g = new LocalGame($state.snapshot(seats) as Seat[], { mode, feel, target, arena: $state.snapshot(arena) });
@@ -162,22 +186,22 @@
         <h1 class="display">{t('One keyboard')}</h1>
         <span class="label num">{seats.length}/4</span>
       </div>
-      {#each seats as s, i (s.id)}
+      {#each seats as s (s.id)}
         <div class="seat">
           <button class="av" type="button" aria-label={t('Another seal')} onclick={() => (s.avatar = randomAvatar())}><Avatar avatar={s.avatar} size={36} /></button>
-          <input class="input" maxlength="16" bind:value={s.name} aria-label={t('Name')} />
+          <input class="input" maxlength="20" bind:value={s.name} onfocus={() => (binding = null)} aria-label={t('Name')} />
           <select class="field-input colour" bind:value={s.colour} aria-label={t('Colour')} style:--c={s.colour}>
             {#each BASE as c (c.id)}<option value={c.hex} disabled={seats.some((o) => o !== s && o.colour === c.hex)}>{t(c.name)}</option>{/each}
           </select>
-          <button class="btn small keys" type="button" class:active={binding?.seat === i} onclick={() => (binding = { seat: i, step: 0 })}>
-            {#if binding?.seat === i}{binding.step === 0 ? t('Press left…') : t('Press right…')}{:else}{keyLabel(s.keys[0])} {keyLabel(s.keys[1])}{/if}
+          <button class="btn small keys" type="button" class:active={binding?.id === s.id} onclick={() => (binding = { id: s.id, step: 0 })}>
+            {#if binding?.id === s.id}{binding.step === 0 ? t('Press left…') : t('Press right…')}{:else}{keyLabel(s.keys[0])} {keyLabel(s.keys[1])}{/if}
           </button>
-          {#if seats.length > 1}<button class="btn small quiet remove" type="button" aria-label={t('Remove')} onclick={() => seats.splice(i, 1)}>×</button>{/if}
+          {#if seats.length > 1}<button class="btn small quiet remove" type="button" aria-label={t('Remove')} onclick={() => removeSeat(s.id)}>×</button>{/if}
         </div>
       {/each}
       <div class="row">
         {#if seats.length < 4}
-          <button class="btn small" type="button" onclick={() => seats.push(seat(seats.length))}>{t('Add a seat')}</button>
+          <button class="btn small" type="button" onclick={addSeat}>{t('Add a seat')}</button>
         {/if}
       </div>
       <p class="hint">{t('Tap a seal for another one, the keys to set new ones.')}</p>
@@ -196,10 +220,18 @@
       </div>
       <div class="setting">
         <span class="label">{t('Target')}</span>
-        <ewo-segmented stretch value={String(target)} label={t('Target')} onchange={(e) => (target = Number(e.detail.value))}>
-          <option value="0">{t('Classic ({n})', { n: targetFor(seats.length) })}</option>
-          {#each [5, 10, 20, 30] as n (n)}<option value={String(n)}>{n}</option>{/each}
-        </ewo-segmented>
+        {#if narrow}
+          <div class="modes" role="radiogroup" aria-label={t('Target')}>
+            {#each [0, 5, 10, 20, 30] as n (n)}
+              <button class="chip" type="button" role="radio" aria-checked={target === n} onclick={() => (target = n)}>{n || t('Classic ({n})', { n: targetFor(seats.length) })}</button>
+            {/each}
+          </div>
+        {:else}
+          <ewo-segmented stretch value={String(target)} label={t('Target')} onchange={(e) => (target = Number(e.detail.value))}>
+            <option value="0">{t('Classic ({n})', { n: targetFor(seats.length) })}</option>
+            {#each [5, 10, 20, 30] as n (n)}<option value={String(n)}>{n}</option>{/each}
+          </ewo-segmented>
+        {/if}
       </div>
       <div class="setting">
         <span class="label">{t('Arena')}</span>

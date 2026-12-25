@@ -37,7 +37,7 @@
   $effect(() => {
     const r = runner;
     return r.on((e) => {
-      if (e.e !== 'die' || !renderer) return;
+      if (e.e !== 'die' || !renderer || !r.isNow(e)) return;
       const c = r.round.s.curves.find((x: any) => x.id === e.cid);
       renderer.burst(e.x, e.y, colourOf(e.p), c ? r.round.motion(c).w : 6.9, performance.now());
     });

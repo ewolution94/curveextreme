@@ -74,4 +74,22 @@
     font-stretch: 125%;
     letter-spacing: 0.16em;
   }
+  /* The name, the code and Settings on the narrowest phones. */
+  @media (max-width: 359px) {
+    .bar {
+      gap: 8px;
+    }
+    .home :global(.small) {
+      gap: 8px;
+      font-size: 17px;
+    }
+    .end {
+      gap: 4px;
+    }
+    .code {
+      padding-inline: 8px 6px;
+      font-size: 13px;
+      letter-spacing: 0.1em;
+    }
+  }
 </style>
