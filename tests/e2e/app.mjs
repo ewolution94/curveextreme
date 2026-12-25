@@ -411,6 +411,41 @@ export default {
       });
       assert.ok(used, 'Ctrl doesn’t steer');
     },
+    'the shared keyboard stands still while its window is hidden': async (t) => {
+      const page = await t.page();
+      await page.goto(t.base);
+      await keyboard(page);
+      await page.locator('.setup .go .btn.primary').click();
+      await page.locator(FIELD).first().waitFor();
+      const show = (state) => page.evaluate((s) => { Object.defineProperty(document, 'visibilityState', { value: s, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, state);
+      await page.waitForTimeout(400);
+      await show('hidden');
+      await page.locator('.banner').getByText('Paused').waitFor();
+      await page.waitForTimeout(6000); // the round would be well under way by now
+      await show('visible');
+      await page.locator('.banner').getByText('Round 1').waitFor({ timeout: 3000 });
+    },
+    'an upright tablet shows the board and the field, a phone asks to be turned': async (t) => {
+      const tb = await table(t.base, { start: true, settings: { feel: SLOW, target: 500 } });
+      const page = await at(t, tb, 0, { ...PHONE, viewport: { width: 820, height: 1106 } });
+      await page.locator(FIELD).first().waitFor();
+      await page.waitForTimeout(400);
+      assert.equal(await page.locator('.portrait').isVisible(), false);
+      const [board, field] = [await page.locator('aside.board').boundingBox(), await page.locator('.arena .field').boundingBox()];
+      assert.ok(board.y + board.height <= field.y && field.y + field.height <= 1106 && field.width > 500, JSON.stringify([board, field]));
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.locator('.portrait').waitFor();
+    },
+    'ten players are all on the board beside a phone’s field': async (t) => {
+      const people = ['Anna', 'Ben', 'Cem', 'Dora', 'Emil', 'Fay', 'Gus', 'Hanna', 'Ivo', 'Jule'];
+      const tb = await table(t.base, { people, start: true, settings: { feel: SLOW, type: 'teams', teams: 4, teamTarget: 50 } });
+      const page = await at(t, tb, 9, { ...SIDEWAYS, viewport: { width: 667, height: 331 } });
+      await page.locator(FIELD).first().waitFor();
+      await page.waitForTimeout(400);
+      const last = await page.locator('.board .row').nth(13).boundingBox();
+      const rows = await page.locator('.board .rows').boundingBox();
+      assert.ok(last.y + last.height <= rows.y + rows.height + 1 && last.y + last.height <= 331, JSON.stringify([last, rows]));
+    },
     'the shared keyboard: Back leads to the start page': async (t) => {
       const page = await t.page();
       await page.goto('about:blank');

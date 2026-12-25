@@ -49,9 +49,11 @@
     const ids = [...new Set(players.map((p) => p.team))].sort();
     return ids.map((team) => ({ team, wins: board.teamWins[team] ?? 0, members: rows.filter((r) => r.team === team) }));
   });
+  const lines = $derived(players.length + teams.length);
 </script>
 
-<aside class="board" aria-label={t('Players')}>
+<!-- More than six beside a phone's field: the lines get lower, so the last one is there too. -->
+<aside class="board" class:dense={lines > 6} style:--n={lines} style:--cols={teams.length || 3} aria-label={t('Players')}>
   <div class="target">
     <small>{info.type === 'teams' ? t('First team to') : t('First to')}</small>
     <b class="num">{info.type === 'teams' ? info.teamTarget : info.target}</b>
@@ -277,6 +279,84 @@
     .sc {
       font-size: 19px;
       min-width: 26px;
+    }
+  }
+  @media (max-height: 560px) {
+    .dense {
+      container-type: size;
+    }
+    .dense .target {
+      padding-bottom: 6px;
+    }
+    .dense .rows {
+      --line: min(26px, calc((100cqh - 62px) / var(--n)));
+      margin-top: 4px;
+      grid-auto-rows: var(--line);
+    }
+    .dense .row {
+      padding: 0;
+      row-gap: 0;
+      min-height: 0;
+    }
+    .dense .bar {
+      display: none;
+    }
+    .dense .nm,
+    .dense .team .nm {
+      font-size: min(13px, calc(var(--line) * 0.72));
+      line-height: 1.2;
+    }
+    .dense .sc {
+      font-size: min(15px, calc(var(--line) * 0.8));
+      line-height: 1.1;
+    }
+    .dense .plus {
+      padding: 0 5px;
+      font-size: min(10px, calc(var(--line) * 0.6));
+    }
+  }
+  /* An upright tablet: the board as a strip above the field, three beside each other, or a column a team. */
+  @media (pointer: coarse) and (orientation: portrait) and (min-width: 600px) {
+    .board {
+      width: 100%;
+    }
+    .target {
+      grid-template-columns: auto auto 1fr;
+      padding-bottom: 12px;
+    }
+    .target b {
+      font-size: 30px;
+      padding: 6px 10px 4px;
+    }
+    .rows {
+      display: block;
+      columns: var(--cols);
+      column-gap: 28px;
+      margin-top: 4px;
+    }
+    .row {
+      height: 30px;
+      padding: 0;
+      break-inside: avoid;
+    }
+    .row.team + .row ~ .row.team {
+      break-before: column;
+    }
+    .av,
+    .bar,
+    .board :global(.keys) {
+      display: none;
+    }
+    .nm {
+      font-size: 16px;
+    }
+    .sc {
+      font-size: 19px;
+      min-width: 30px;
+    }
+    .plus {
+      font-size: 11px;
+      padding: 1px 6px;
     }
   }
   @media (prefers-reduced-motion: reduce) {

@@ -31,6 +31,18 @@ function room(...names) {
   return { rooms, people, enter, view, code };
 }
 
+test('a new team gets its share of the people', () => {
+  const { people, view } = room('anna', 'ben', 'cem', 'dora', 'emil', 'fay');
+  const teams = () => view('anna').members.map((m) => m.team);
+  people.anna.send(UP.SETTINGS, { type: 'teams' });
+  assert.deepEqual(teams(), [0, 1, 0, 1, 0, 1]);
+  people.anna.send(UP.SETTINGS, { teams: 3 });
+  assert.deepEqual([0, 1, 2].map((n) => teams().filter((x) => x === n).length), [2, 2, 2]);
+  assert.deepEqual(teams().slice(0, 4), [0, 1, 0, 1], 'who was there first stays');
+  people.anna.send(UP.SETTINGS, { teams: 2 });
+  assert.deepEqual([0, 1].map((n) => teams().filter((x) => x === n).length), [3, 3]);
+});
+
 test('a line that drops keeps the seat, the team and the host’s role for a while', () => {
   const { rooms, people, enter, view } = room('anna', 'ben');
   people.anna.send(UP.SETTINGS, { type: 'teams' });

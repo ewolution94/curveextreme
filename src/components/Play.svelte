@@ -145,7 +145,8 @@
   .portrait {
     display: none;
   }
-  @media (pointer: coarse) and (orientation: portrait) {
+  /* An upright tablet has room for it: the board above the field (Arena.svelte). */
+  @media (pointer: coarse) and (orientation: portrait) and (max-width: 599px) {
     .portrait {
       position: absolute;
       inset: 0;

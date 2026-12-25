@@ -188,7 +188,7 @@
         {:else}
           <b class="value">{mode.name}</b>
         {/if}
-        <span class="hint">{mode.blurb}</span>
+        <span class="hint">{t(mode.blurb)}</span>
       </div>
 
       <div class="setting">

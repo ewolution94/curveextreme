@@ -14,9 +14,10 @@ export type Seat = { id: string; name: string; colour: string; keys: [string, st
 
 const LEAD = 300; // ms from a round's start to its frame 0
 const BETWEEN = 400; // ms between rounds
+const BACK = 1500; // ms to find your curve again after the window was hidden
 
 export class LocalGame {
-  state = $state({ version: 0, over: false, standings: [] as any[], winner: null as string | null });
+  state = $state({ version: 0, over: false, paused: false, standings: [] as any[], winner: null as string | null });
   runner: RoundRunner | null = null;
   match: any;
   seats: Seat[];
@@ -24,6 +25,10 @@ export class LocalGame {
   private nums: number[];
   private unbind: () => void = () => {};
   private timer = 0;
+  /** The game's clock stands while the window is hidden: nobody sees their curve there. */
+  private pausedAt: number | null = null;
+  private late = 0;
+  private back = 0;
 
   constructor(seats: Seat[], opts: { mode: string; feel?: any; target?: number; arena?: any }) {
     const mode = MODES[opts.mode as keyof typeof MODES] ?? MODES.basic;
@@ -56,20 +61,40 @@ export class LocalGame {
       keys.set(s.keys[1], [this.steerings[i], 1]);
     });
     this.unbind = bindKeys(keys);
+    document.addEventListener('visibilitychange', this.look);
     this.nextRound();
+  }
+
+  private look = () => {
+    clearTimeout(this.back);
+    if (document.visibilityState === 'hidden') {
+      this.pausedAt ??= performance.now();
+      this.state.paused = true;
+    } else if (this.pausedAt !== null) this.back = window.setTimeout(this.goOn, BACK);
+  };
+
+  private goOn = () => {
+    this.late += performance.now() - this.pausedAt!;
+    this.pausedAt = null;
+    this.state.paused = false;
+  };
+
+  /** How far the page's clock is ahead of the game's by now. */
+  private lag() {
+    return this.late + (this.pausedAt === null ? 0 : performance.now() - this.pausedAt);
   }
 
   private nextRound() {
     const start = this.match.nextRound();
-    const zero = performance.now() + LEAD;
-    const r = new RoundRunner(start, () => zero, { own: this.seats.map((_, i) => i) });
+    const zero = performance.now() - this.lag() + LEAD;
+    const r = new RoundRunner(start, () => zero + this.lag(), { own: this.seats.map((_, i) => i) });
     r.on((e) => this.onEvent(e));
     this.runner = r;
     this.nums = this.seats.map(() => 0);
     this.state.version++;
     // keys held across rounds: those directions from the first frame
     this.steerings.forEach((s, i) => {
-      if (s.dir()) r.local(i, s.dir(), 0, ++this.nums[i], zero);
+      if (s.dir()) r.local(i, s.dir(), 0, ++this.nums[i], zero + this.lag());
     });
   }
 
@@ -96,6 +121,8 @@ export class LocalGame {
 
   stop() {
     clearTimeout(this.timer);
+    clearTimeout(this.back);
+    document.removeEventListener('visibilitychange', this.look);
     this.unbind();
     this.runner = null;
   }

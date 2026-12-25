@@ -2,7 +2,7 @@
   // Look A's game screen, shared by a room and the shared keyboard (plans/curveextreme/looks.html):
   // on a computer one centred group, the name and the round and room above, the board right beside
   // the field; on a phone held sideways the board left, the field in the middle, the name and the
-  // room right.
+  // room right; on an upright tablet the board above the field.
   import { onMount, type Snippet } from 'svelte';
   import type { RoundRunner } from '../lib/runner';
   import { prefs } from '../lib/prefs.svelte';
@@ -34,6 +34,8 @@
 
   const BOARD = 288, GAP = 32, PHONE_BOARD = 186, PHONE_SIDE = 128, PHONE_GAP = 16;
   let compact = $state(false);
+  let tall = $state(false);
+  let boardH = $state(0);
   let fieldW = $state(0);
   let fieldH = $state(0);
   const no = $derived.by(() => {
@@ -50,9 +52,11 @@
   let fx = $state<{ kind: string; name: string; left: number; colour: string }[]>([]);
   onMount(() => {
     const mq = matchMedia('(max-height: 560px)');
-    const set = () => (compact = mq.matches);
+    const upright = matchMedia('(pointer: coarse) and (orientation: portrait) and (min-width: 600px)');
+    const set = () => ((compact = mq.matches), (tall = upright.matches));
     set();
     mq.addEventListener('change', set);
+    upright.addEventListener('change', set);
     const timer = setInterval(() => {
       const p = me ? runner.playerOf(me) : -1;
       const T = runner.frameAt(performance.now());
@@ -65,14 +69,15 @@
     }, 250);
     return () => {
       mq.removeEventListener('change', set);
+      upright.removeEventListener('change', set);
       clearInterval(timer);
     };
   });
 </script>
 
-<div class="arena" class:compact bind:this={area}>
+<div class="arena" class:compact class:tall bind:this={area}>
   {#if !compact}
-    <header class="top" style:min-width={fieldW ? `${BOARD + GAP + fieldW}px` : null}>
+    <header class="top" style:min-width={fieldW && !tall ? `${BOARD + GAP + fieldW}px` : null}>
       <Wordmark size="small" />
       <div class="meta">
         <span class="rnd">{t('Round')} <b class="num">{no}</b></span>
@@ -82,7 +87,7 @@
     </header>
   {/if}
   <div class="group">
-    <div class="boardwrap" style:height={fieldH ? `${fieldH}px` : null}>
+    <div class="boardwrap" bind:clientHeight={boardH} style:height={fieldH && !tall ? `${fieldH}px` : null}>
     <Scoreboard {runner} {players} {me} {version}>
       {#if !compact}
         <div class="foot">
@@ -95,14 +100,14 @@
     </Scoreboard>
     </div>
     <Field {runner} {colourOf} {labelsOf}
-      reserve={compact ? PHONE_BOARD + PHONE_SIDE + 2 * PHONE_GAP : BOARD + GAP} bind:width={fieldW} bind:height={fieldH}>
+      reserve={compact ? PHONE_BOARD + PHONE_SIDE + 2 * PHONE_GAP : tall ? 0 : BOARD + GAP} reserveV={tall ? boardH + GAP : 0} bind:width={fieldW} bind:height={fieldH}>
       {#if banner}
         <div class="banner" class:fade={phase === 'free'}>
           <b>{banner.big}</b>
           {#if banner.small}<small>{banner.small}</small>{/if}
         </div>
       {/if}
-      {#if compact && phase === 'still'}
+      {#if (compact || tall) && phase === 'still'}
         <div class="halves"><span>◀ {t('Hold left')}</span><span>{t('Hold right')} ▶</span></div>
       {/if}
     </Field>
@@ -254,6 +259,17 @@
     font-size: 12px;
     color: var(--muted);
     font-weight: 600;
+  }
+  .tall .top,
+  .tall .boardwrap {
+    width: 100%;
+  }
+  .tall .group {
+    height: 100%;
+    flex-direction: column;
+  }
+  .tall .halves {
+    font-size: 15px;
   }
   .compact {
     grid-template-rows: minmax(0, 1fr);

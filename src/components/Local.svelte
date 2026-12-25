@@ -119,6 +119,7 @@
   const localBanner = $derived.by(() => {
     if (!game) return null;
     void game.state.version;
+    if (game.state.paused) return { big: t('Paused'), small: t('Get ready') };
     const r = game.runner;
     if (!r) return null;
     const phase = r.round.phase;
@@ -216,7 +217,7 @@
             <button class="chip" type="button" role="radio" aria-checked={mode === key} onclick={() => (mode = key)}>{(MODES as any)[key].name}</button>
           {/each}
         </div>
-        <span class="hint">{(MODES as any)[mode].blurb}</span>
+        <span class="hint">{t((MODES as any)[mode].blurb)}</span>
       </div>
       <div class="setting">
         <span class="label">{t('Target')}</span>

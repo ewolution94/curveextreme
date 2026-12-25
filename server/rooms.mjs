@@ -283,6 +283,17 @@ export function createRooms({ profiles, clock = () => performance.now(), randomI
       this.afterLeave();
     }
 
+    /** A new team starts with people in it: the last to come move over from the biggest, one by one. */
+    evenTeams() {
+      for (;;) {
+        const teams = Array.from({ length: this.settings.teams }, () => []);
+        for (const m of this.members.values()) teams[m.team]?.push(m);
+        const by = teams.sort((a, b) => b.length - a.length);
+        if (by[0].length - by.at(-1).length < 2) return;
+        by[0].at(-1).team = this.smallestTeam();
+      }
+    }
+
     smallestTeam() {
       const counts = Array.from({ length: this.settings?.teams ?? 2 }, () => 0);
       for (const m of this.members.values()) if (m.team < counts.length) counts[m.team]++;
@@ -381,6 +392,7 @@ export function createRooms({ profiles, clock = () => performance.now(), randomI
       if (int(patch.teams) && patch.teams >= 2 && patch.teams <= 4) {
         s.teams = patch.teams;
         for (const m of this.members.values()) if (m.team >= s.teams) m.team = this.smallestTeam();
+        this.evenTeams();
       }
       if (typeof patch.mode === 'string' && MODES[patch.mode]) {
         const changed = s.mode !== patch.mode;

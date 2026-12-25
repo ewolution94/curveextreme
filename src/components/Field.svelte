@@ -14,12 +14,14 @@
     labelsOf?: (player: number) => [string, string] | null;
     /** Size the field from the parent's box minus this many px (the board beside it), and hug it. */
     reserve?: number;
+    /** The same for the height (the board above it). */
+    reserveV?: number;
     /** The field's width in CSS px, for a layout around it. */
     width?: number;
     height?: number;
     children?: Snippet;
   };
-  let { runner, colourOf, labelsOf, reserve = -1, width = $bindable(0), height = $bindable(0), children }: Props = $props();
+  let { runner, colourOf, labelsOf, reserve = -1, reserveV = 0, width = $bindable(0), height = $bindable(0), children }: Props = $props();
 
   let stage: HTMLDivElement;
   let floorCv: HTMLCanvasElement;
@@ -50,7 +52,7 @@
     function layout(force = false) {
       const W = runner.round.W, H = runner.round.H;
       const host = reserve >= 0 ? stage.parentElement! : stage;
-      const boxW = host.clientWidth - Math.max(0, reserve), boxH = host.clientHeight;
+      const boxW = host.clientWidth - Math.max(0, reserve), boxH = host.clientHeight - reserveV;
       const key = `${boxW}x${boxH}:${reserve}`;
       if (!force && key === laidBox && laidW === W && laidH === H) return;
       laidBox = key;
