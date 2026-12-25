@@ -8,7 +8,7 @@
 // The environment variables are in the README.
 
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGameServer } from './app.mjs';
@@ -18,7 +18,9 @@ const root = new URL('..', import.meta.url);
 const game = createGameServer({ dataDir: process.env.DATA_DIR ?? path.resolve(fileURLToPath(new URL('data', root))) });
 
 // The build writes the pre-paint script (public/boot.js) into the page; the policy names it by its hash.
-const page = readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8');
+// Without a build (the room test in CI runs before it) there is no page and nothing to allow.
+const built = new URL('../dist/index.html', import.meta.url);
+const page = existsSync(built) ? readFileSync(built, 'utf8') : '';
 const inline = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, code]) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`);
 
 await serve({
