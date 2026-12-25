@@ -13,7 +13,13 @@ import { encode, decode } from '../shared/wire.mjs';
 import { UP, DOWN, toAction } from '../shared/protocol.mjs';
 import { CLASSIC } from '../shared/feel.mjs';
 
-const PORT = 6900 + Math.floor(Math.random() * 90);
+/** A port nobody has: a random one was sometimes taken, and the test then waited for its server for ever. */
+const PORT = await new Promise((resolve) => {
+  const probe = net.createServer().listen(0, '127.0.0.1', () => {
+    const { port } = probe.address();
+    probe.close(() => resolve(port));
+  });
+});
 const BASE = `http://127.0.0.1:${PORT}`;
 
 function startServer() {
@@ -22,7 +28,10 @@ function startServer() {
     env: { ...process.env, HOST: '127.0.0.1', DATA_DIR: dataDir },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
-  return new Promise((resolve) => child.stdout.once('data', () => resolve(child)));
+  return new Promise((resolve, reject) => {
+    child.stdout.once('data', () => resolve(child));
+    child.once('exit', (code) => reject(new Error(`the server didn’t start (${code})`)));
+  });
 }
 
 const who = (name, secret = `secret-${name}-0000`) => ({ id: `id-${name}-0000`, secret, name });
