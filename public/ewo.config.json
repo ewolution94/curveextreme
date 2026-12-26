@@ -6,6 +6,7 @@
     "sounds": { "family": true, "default": true }
   },
   "notices": [
+    {"note": "On a wide screen, the header lines up with the page below it.", "title": {"en": "The header lines up", "de": "Die Kopfzeile sitzt richtig"}, "body": {"de": "Auf einem breiten Bildschirm steht die Kopfzeile jetzt genau über der Seite statt außen am Rand."}, "href": "/"},
     {"note": "You can play on an iPad held upright, with the board above the field.", "title": {"en": "Play on an upright iPad", "de": "Spielen auf dem hochkanten iPad"}, "body": {"de": "Auf einem Tablet im Hochformat stehen die Punkte jetzt über dem Feld. Bisher stand da nur „Dreh dein Handy“."}, "href": "/"},
     {"note": "The board on a phone shows all ten players.", "title": {"en": "Everyone on the board", "de": "Alle auf der Tafel"}, "body": {"de": "Bei mehr als sechs fehlten auf dem Handy die Letzten, vielleicht auch du. Jetzt passen alle zehn neben das Feld."}, "href": "/"},
     {"note": "One keyboard: the game waits while its window is hidden.", "title": {"en": "One keyboard waits for you", "de": "Eine Tastatur: Das Spiel wartet"}, "body": {"de": "Wechselst du kurz den Tab, steht das Spiel still und geht weiter, wenn du zurück bist."}, "href": "/"},

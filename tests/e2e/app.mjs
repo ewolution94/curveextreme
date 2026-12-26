@@ -84,6 +84,7 @@ export default {
   },
   // The runner's checks open the pages many at a time, so each visit is a person of its own: someone who watches
   // what the setup's people do. The tests below take the players' and the host's part.
+  align: ['.bar', 'main'],
   pages: [
     { name: 'home', path: '/', ready: '.home form.joinform' },
     { name: 'join', path: (d) => `/${d.empty.code}`, ready: '.join h1', offline: false },
