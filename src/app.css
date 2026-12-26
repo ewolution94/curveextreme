@@ -74,6 +74,16 @@ html {
   overflow-x: clip;
   font-synthesis: none;
 }
+
+/* What takes the focus scrolls clear of the sticky header (tabbing backwards put it underneath). Not while
+   the focus is in the header itself: the page would jump by the padding. */
+html {
+  scroll-padding-top: calc(env(safe-area-inset-top, 0px) + var(--bar-h) + 12px);
+}
+html:has(header.bar:focus-within) {
+  scroll-padding-top: 0;
+}
+
 html, body { min-height: 100%; }
 body {
   margin: 0;
